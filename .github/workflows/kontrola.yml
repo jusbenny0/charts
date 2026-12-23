@@ -1,0 +1,42 @@
+name: kontrola
+on:
+  push:
+    branches: ['ci/kontrola-numeric-x-labels']
+permissions:
+  contents: read
+jobs:
+  matrix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v6
+        with: { node-version: 24, cache: yarn }
+      - run: yarn install --frozen-lockfile
+      - run: |
+          git diff --exit-code 63fe56c1ff83a523f4dd180fc6028417c649de13 HEAD -- src playwright
+          yarn build && mv dist dist-fixed
+          git checkout 584529c61c5bf5e79a3b6507a4da97d8de1abcfb -- src
+          yarn build && cp -r dist dist-base
+          for v in base fixed; do sed "s#../dist/#../dist-$v/#" playwright/index.html > kontrola/$v.html; done
+          grep -c dist-base kontrola/base.html
+          cmp dist-base/frappe-charts.umd.js dist-fixed/frappe-charts.umd.js && exit 1 || true
+      - run: yarn playwright install --with-deps chromium
+      - run: |
+          mkdir kontrola-out
+          npx http-server -p 8991 -c-1 -s & sleep 3
+          node kontrola/matrix.mjs
+      - name: base src, new test repeated
+        run: yarn test -g "numeric x axis" --repeat-each=5 || echo "BASE FAILED AS EXPECTED"
+      - name: fixed src, new test repeated, whole suite, merged with 494
+        run: |
+          git checkout HEAD -- src && yarn build
+          yarn test -g "numeric x axis" --repeat-each=10
+          yarn test
+          git fetch https://github.com/frappe/charts pull/494/head
+          git -c user.name=x -c user.email=x@x merge --no-edit FETCH_HEAD
+          yarn build && yarn test
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: kontrola-out, path: kontrola-out }
