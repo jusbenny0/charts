@@ -1,0 +1,24 @@
+name: fork check
+on:
+  push:
+    branches: ['ci/**']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        src: [fixed, base]
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 5 }
+      - uses: actions/setup-node@v6
+        with: { node-version: 24, cache: yarn }
+      - if: matrix.src == 'base'
+        run: git checkout HEAD~2 -- src
+      - run: yarn install --frozen-lockfile
+      - run: yarn build
+      - run: yarn playwright install --with-deps chromium
+      - run: yarn test
